@@ -63,10 +63,32 @@ channel.on(STORY_INDEX_CHANNEL_EVENT_NAME, (index: StoryIndex) => {
   testManager.storyIndex = index;
 });
 
+let shuttingDown = false;
+
 const exit = (code = 0) => {
   channel?.removeAllListeners();
   process.exit(code);
 };
+
+const shutdown = async (code = 0) => {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  channel?.removeAllListeners();
+  try {
+    await testManager.vitestManager.vitest?.close();
+  } catch {
+    // Process is exiting regardless; avoid hanging shutdown on close errors.
+  }
+  process.exit(code);
+};
+
+process.on('message', (event: { type?: string } | null) => {
+  if (event?.type === 'shutdown') {
+    void shutdown(0);
+  }
+});
 
 const createUnhandledErrorHandler = (message: string) => async (error: ErrorLike) => {
   try {
@@ -100,6 +122,12 @@ process.on(
   createUnhandledErrorHandler('Unhandled rejection in the test runner process')
 );
 
-process.on('exit', exit);
-process.on('SIGINT', () => exit(0));
-process.on('SIGTERM', () => exit(0));
+process.on('exit', () => {
+  channel?.removeAllListeners();
+});
+process.on('SIGINT', () => {
+  void shutdown(0);
+});
+process.on('SIGTERM', () => {
+  void shutdown(0);
+});
